@@ -86,6 +86,19 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(1, sum('NOW SHOWING' in text for text in sent))
             self.assertEqual(2, sum('HEARTBEAT' in text for text in sent))
 
+class FiveMinuteHeartbeatTests(unittest.TestCase):
+    def test_status_update_after_five_minutes_not_before(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sent = []
+            snapshot = tracker.evaluate(*fixtures(), NOW)
+            tracker.cycle(directory, snapshot, sent.append, NOW, startup=True)
+            sent.clear()
+            tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=299))
+            self.assertEqual([], sent)
+            tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=300))
+            self.assertEqual(1, len(sent))
+            self.assertTrue(sent[0].startswith('HEARTBEAT'))
+
 class HttpTests(unittest.TestCase):
     def test_get_timeout_post_json_and_fetch_all(self):
         calls = []
