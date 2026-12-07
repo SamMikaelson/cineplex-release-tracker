@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "checked_at": "2026-12-08T03:27:59.451066+06:00",
+  "movies": {
+    "644a3bb9-0dca-4b45-87b4-f86c90936dc5": {
+      "title": "Avengers: Doomsday",
+      "now_showing": false,
+      "tickets_available": false,
+      "details": "https://starcineplex.com/showtimes"
+    },
+    "ca2a0022-5a8f-404c-af68-1e7e0fa601c0": {
+      "title": "Dune: Part Three",
+      "now_showing": true,
+      "tickets_available": false,
+      "details": "https://starcineplex.com/showtimes"
+    }
+  }
+}
