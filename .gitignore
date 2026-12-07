@@ -1,0 +1,10 @@
+.env
+.env.*
+__pycache__/
+*.log
+setup.done
+progress.py
+progress.txt
+SETUP-HANDOFF.md
+state.json
+status.json

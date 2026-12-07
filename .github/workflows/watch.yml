@@ -1,0 +1,51 @@
+name: Cineplex release watch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */4 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: cineplex-release-watch
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test monitor
+        run: python -m unittest -v test_tracker
+      - name: Watch every 45 seconds
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        shell: bash
+        run: |
+          git config user.name 'cineplex-monitor'
+          git config user.email 'cineplex-monitor@users.noreply.github.com'
+          python -u tracker.py --duration 20400 &
+          tracker_pid=$!
+          sleep 100
+          test -f state.json
+          python -c "import json; s=json.load(open('status.json')); assert s['ok'],s; print('Verified remote live check:',s['checked_at'])"
+          git add -f -- state.json status.json
+          git diff --cached --quiet || git commit -m 'Checkpoint verified live monitoring [skip ci]'
+          git push origin HEAD:main
+          wait "$tracker_pid"
+      - name: Preserve delivery dedupe and health
+        if: always()
+        shell: bash
+        run: |
+          git config user.name 'cineplex-monitor'
+          git config user.email 'cineplex-monitor@users.noreply.github.com'
+          for file in state.json status.json; do
+            if test -f "$file"; then git add -f -- "$file"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m 'Persist tracker state [skip ci]'
+            git push origin HEAD:main
+          fi
