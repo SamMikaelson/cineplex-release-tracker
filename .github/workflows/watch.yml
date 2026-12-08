@@ -1,10 +1,19 @@
 name: Cineplex release watch
 on:
   workflow_dispatch:
+    inputs:
+      duration_seconds:
+        description: 'Worker duration; 120 is a live handoff test'
+        type: choice
+        default: '20400'
+        options:
+          - '20400'
+          - '120'
   schedule:
     - cron: '17 */4 * * *'
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: cineplex-release-watch
   cancel-in-progress: false
@@ -23,11 +32,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DURATION_SECONDS: ${{ inputs.duration_seconds || '20400' }}
         shell: bash
         run: |
           git config user.name 'cineplex-monitor'
           git config user.email 'cineplex-monitor@users.noreply.github.com'
-          python -u tracker.py --duration 20400 &
+          python -u tracker.py --duration "$DURATION_SECONDS" &
           tracker_pid=$!
           sleep 100
           test -f state.json
@@ -49,3 +59,9 @@ jobs:
             git commit -m 'Persist tracker state [skip ci]'
             git push origin HEAD:main
           fi
+      - name: Start successor worker
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run watch.yml --ref main

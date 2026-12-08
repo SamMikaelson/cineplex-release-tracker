@@ -231,5 +231,14 @@ class RunnerTests(unittest.TestCase):
         self.assertIn(tracker.SITE, payloads[0]['text'])
         self.assertLess(len(payloads[0]['text'].encode('utf-16-le')), 8192)
 
+class WorkflowHandoffTests(unittest.TestCase):
+    def test_completed_worker_dispatches_successor_without_cron(self):
+        workflow = (Path(__file__).parent / '.github/workflows/watch.yml').read_text()
+        handoff = workflow.split('- name: Start successor worker')[-1]
+        self.assertIn('actions: write', workflow)
+        self.assertIn('if: ${{ !cancelled() }}', handoff)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', handoff)
+        self.assertIn('gh workflow run watch.yml --ref main', handoff)
+
 if __name__ == '__main__':
     unittest.main()
