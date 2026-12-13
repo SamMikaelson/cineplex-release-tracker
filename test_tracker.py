@@ -55,6 +55,29 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(tracker.evaluate(movies, shows, venues, NOW)['m']['tickets_available'])
 
 class DeliveryTests(unittest.TestCase):
+    def test_dec16_first_public_listing_once_independent_of_tickets(self):
+        movies, shows, venues = fixtures()
+        movies[0]['title']['en'] = 'Other Movie'
+        shows[0].update(date='2026-12-16', availableSeats=0, effectiveSalesChannel='Counter')
+        sent = []
+        with tempfile.TemporaryDirectory() as directory:
+            def poll():
+                return tracker.cycle(directory, tracker.evaluate(movies, shows, venues, NOW), sent.append, NOW)
+            shows[0]['status'] = 'Draft'
+            poll()
+            sent.clear()
+            shows[0]['status'] = 'Published'
+            poll()
+            poll()
+            self.assertEqual(1, len(sent))
+            self.assertIn('Other Movie', sent[0])
+            self.assertIn('2026-12-16', sent[0])
+            self.assertIn('Bashundhara', sent[0])
+            movies[0]['title']['en'] = 'Avengers: Doomsday'
+            shows[0].update(availableSeats=10, effectiveSalesChannel='Both')
+            self.assertEqual(['m'], poll()['ticket_alerted'])
+            self.assertEqual(2, len(sent))
+
     def test_delivery_persist_dedupe_and_status_heartbeat(self):
         with tempfile.TemporaryDirectory() as directory:
             sent = []

@@ -16,9 +16,30 @@ BD = dt.timezone(dt.timedelta(hours=6))
 SITE = 'https://starcineplex.com/showtimes'
 
 
+WATCH_DATE = '2026-12-16'
+PUBLIC = ('Selling', 'Published', 'Scheduled')
+
+
 def evaluate(movies, shows, venues, now):
     result = {}
     own_venues = {v['id']: v for v in venues if v.get('ownerOrgId') == ORG}
+    titles = {m['id']: m['title'].get('en') or m['title'].get('bn') or 'Movie'
+              for m in movies if m.get('organizerOrgId') == ORG}
+    listings = set()
+    for show in shows:
+        if (show.get('date') != WATCH_DATE or show.get('status') not in PUBLIC
+                or show.get('ownerOrgId') != ORG or show.get('movieId') not in titles
+                or show.get('venueId') not in own_venues):
+            continue
+        try:
+            start = dt.datetime.fromisoformat(WATCH_DATE + 'T' + show['time']).replace(tzinfo=BD)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if start > now:
+            venue = own_venues[show['venueId']]['name'].get('en', show['venueId'])
+            listings.add(f"{start:%H:%M} | {titles[show['movieId']]} | {venue}")
+    if listings:
+        result['_schedule'] = sorted(listings)
     for movie in movies:
         title = movie.get('title', {}).get('en', '')
         if movie.get('organizerOrgId') != ORG:
@@ -36,7 +57,7 @@ def evaluate(movies, shows, venues, now):
                 seats = float(show['availableSeats'])
             except (KeyError, ValueError, TypeError):
                 continue
-            if (show.get('status') in ('Selling', 'Published', 'Scheduled')
+            if (show.get('status') in PUBLIC
                     and show.get('effectiveSalesChannel') in ('Online', 'Both')
                     and math.isfinite(seats) and math.isfinite(cutoff)
                     and seats > 0 and 0 <= cutoff <= 525600
@@ -72,7 +93,10 @@ def cycle(directory, snapshot, send, now, startup=False):
     state = json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
     state.setdefault('ticket_alerted', [])
     state.setdefault('now_showing_alerted', [])
-    atomic_json(directory / 'status.json', {'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot})
+    snapshot = snapshot.copy()
+    listings = snapshot.pop('_schedule', [])
+    atomic_json(directory / 'status.json', {'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot,
+                                             'schedule_date': WATCH_DATE, 'schedule_count': len(listings)})
     for movie_id, movie in snapshot.items():
         if movie['now_showing'] and movie_id not in state['now_showing_alerted']:
             send(f"NOW SHOWING: {movie['title']}\nThis catalogue status alone does NOT confirm tickets released.\n{movie['details']}")
@@ -82,6 +106,12 @@ def cycle(directory, snapshot, send, now, startup=False):
             send(f"TICKETS RELEASED: {movie['title']}\n{movie['details']}")
             state['ticket_alerted'].append(movie_id)
             atomic_json(state_path, state)
+    if listings and state.get('schedule_alerted') != WATCH_DATE:
+        send(f'STAR CINEPLEX SCHEDULE: {WATCH_DATE} (Dhaka)\n'
+             'Showtimes posted. This does not confirm online ticket availability.\n'
+             + '\n'.join(listings) + '\n' + SITE)
+        state['schedule_alerted'] = WATCH_DATE
+        atomic_json(state_path, state)
     last = dt.datetime.fromisoformat(state['heartbeat_at']) if state.get('heartbeat_at') else None
     if startup or last is None or (now - last).total_seconds() >= 300:
         summary = '\n'.join(f"{m['title']}: {'tickets available' if m['tickets_available'] else 'NO qualifying online tickets'}; now showing: {m['now_showing']}" for m in snapshot.values())
@@ -177,7 +207,7 @@ def run(directory, duration=None, once=False, dry_run=False, fetcher=fetch_snaps
                 output(json.dumps({'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot}, ensure_ascii=False))
             else:
                 cycle(directory, snapshot, sender, now, startup=startup)
-                output(f'{now.isoformat()} check OK; {len(snapshot)} target movie(s)')
+                output(f'{now.isoformat()} check OK; {len(snapshot.keys() - {"_schedule"})} target movie(s)')
             startup, failures = False, 0
             if once:
                 return 0
