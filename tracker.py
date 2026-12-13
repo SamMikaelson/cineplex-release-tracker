@@ -112,11 +112,11 @@ def cycle(directory, snapshot, send, now, startup=False):
              + '\n'.join(listings) + '\n' + SITE)
         state['schedule_alerted'] = WATCH_DATE
         atomic_json(state_path, state)
-    last = dt.datetime.fromisoformat(state['heartbeat_at']) if state.get('heartbeat_at') else None
-    if startup or last is None or (now - last).total_seconds() >= 300:
+    if startup:
         summary = '\n'.join(f"{m['title']}: {'tickets available' if m['tickets_available'] else 'NO qualifying online tickets'}; now showing: {m['now_showing']}" for m in snapshot.values())
-        send(('STARTED' if startup else 'HEARTBEAT') + '\n' + (summary or 'Target movies not listed by Star Cineplex.') + '\n' + SITE)
-        state['heartbeat_at'] = now.isoformat()
+        send('STARTED' + '\n' + (summary or 'Target movies not listed by Star Cineplex.') + '\n' + SITE)
+        state.pop('heartbeat_at', None)
+        state['started_at'] = now.isoformat()
         atomic_json(state_path, state)
     return state
 

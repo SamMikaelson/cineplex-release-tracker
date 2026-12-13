@@ -107,10 +107,10 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(1, sum('NOW SHOWING' in text for text in sent))
             tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(hours=6))
             self.assertEqual(1, sum('NOW SHOWING' in text for text in sent))
-            self.assertEqual(2, sum('HEARTBEAT' in text for text in sent))
+            self.assertEqual(0, sum('HEARTBEAT' in text for text in sent))
 
 class FiveMinuteHeartbeatTests(unittest.TestCase):
-    def test_status_update_after_five_minutes_not_before(self):
+    def test_no_periodic_status_after_five_minutes(self):
         with tempfile.TemporaryDirectory() as directory:
             sent = []
             snapshot = tracker.evaluate(*fixtures(), NOW)
@@ -119,8 +119,7 @@ class FiveMinuteHeartbeatTests(unittest.TestCase):
             tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=299))
             self.assertEqual([], sent)
             tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=300))
-            self.assertEqual(1, len(sent))
-            self.assertTrue(sent[0].startswith('HEARTBEAT'))
+            self.assertEqual([], sent)
 
 class HttpTests(unittest.TestCase):
     def test_get_timeout_post_json_and_fetch_all(self):
