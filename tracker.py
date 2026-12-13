@@ -96,7 +96,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def voice_alert(title):
+def voice_alert(title, retry=0):
     slug = {'Avengers: Doomsday': 'doomsday', 'Dune: Part Three': 'dune-three'}[title]
     target = os.environ['CALLMEBOT_USER']
     if not re.fullmatch(r'@[A-Za-z0-9_]{5,32}', target):
@@ -105,14 +105,17 @@ def voice_alert(title):
     args = urllib.parse.urlencode(dict(user=target, text=text, lang='en-US-Standard-C', rpt=2, timeout=25))
     request = urllib.request.Request('https://api.callmebot.com/start.php?' + args)
     # Require a newly created remote tag, even if a runner died before saving state.
-    ref = 'refs/tags/voice-once-' + slug
+    ref = 'refs/tags/voice-once-' + slug + (f'-retry-{retry}' if retry else '')
     result = subprocess.run(['git', 'push', '--porcelain', '--force-with-lease=' + ref + ':',
                              'origin', 'HEAD:' + ref], capture_output=True, text=True, timeout=12)
     if result.returncode or not any(line.startswith('*\t') for line in result.stdout.splitlines()):
         return 'not-reserved'
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
         body = response.read(65536).lower()
-        if response.status != 200 or b'starting telegram audio call' not in body:
+        if response.status == 200 and b'flood' in body and b'this call was skipped' in body:
+            return 'skipped-overload'
+        if (response.status != 200 or b'starting telegram audio call' not in body
+                or b'error:' in body or b'skipped' in body or b'end.-' not in body):
             raise RuntimeError('Voice submission not confirmed')
     return 'submitted'
 
@@ -132,11 +135,21 @@ def cycle(directory, snapshot, send, now, startup=False):
         for movie in snapshot.values():
             title = movie['title']
             if (movie['tickets_available'] and title in ('Avengers: Doomsday', 'Dune: Part Three')
-                    and title not in attempts):
+                    and (title not in attempts or isinstance(attempts[title], dict))):
+                pending = attempts.get(title, {})
+                if pending and now < dt.datetime.fromisoformat(pending['retry_at']):
+                    continue
+                retry = pending.get('retry', 0)
                 attempts[title] = 'reserved'
                 atomic_json(state_path, state)
                 try:
-                    attempts[title] = voice_alert(title)
+                    outcome = voice_alert(title, retry) if retry else voice_alert(title)
+                    attempts[title] = outcome
+                    if outcome == 'skipped-overload' and retry < 2:
+                        due = now + dt.timedelta(seconds=(90, 180)[retry])
+                        attempts[title] = {'retry': retry + 1, 'retry_at': due.isoformat()}
+                    if outcome == 'skipped-overload':
+                        print(f'CallMeBot explicitly skipped call due to overload (attempt {retry + 1}/3).')
                 except Exception:
                     attempts[title] = 'unconfirmed'
                     print('Telegram call unconfirmed; no automatic redial.')

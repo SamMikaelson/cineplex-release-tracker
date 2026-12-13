@@ -55,6 +55,25 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(tracker.evaluate(movies, shows, venues, NOW)['m']['tickets_available'])
 
 class DeliveryTests(unittest.TestCase):
+    def test_explicit_flood_skip_bounded_backoff(self):
+        env = dict(VOICE_ENABLED='true', CALLMEBOT_USER='@fixture_user')
+        snapshot = tracker.evaluate(*fixtures(), NOW)
+        sent = []
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, env), \
+                patch('subprocess.run') as reserve, patch('urllib.request.build_opener') as opener:
+            reserve.return_value.returncode = 0
+            reserve.return_value.stdout = '*\tHEAD:refs/tags/example'
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = (b'Starting Telegram Audio Call.Checking if line is busy...'
+                + b' ' * 8000 + b'<b>Error:<b> FLOOD - Too many users making calls at this time. This call was skipped. End.-')
+            for seconds, expected in [(0,1),(45,1),(90,2),(180,2),(270,3),(900,3)]:
+                state = tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=seconds))
+                self.assertEqual(expected, opener.return_value.open.call_count)
+                self.assertNotEqual('submitted', state['voice_attempts']['Dune: Part Three'])
+            self.assertEqual(3, len({c.args[0][-1] for c in reserve.call_args_list}))
+            self.assertEqual(1, len(sent))
+
     def test_voice_request_reserved_before_call_and_no_repeat_on_timeout(self):
         import urllib.parse
         env = dict(VOICE_ENABLED='true', CALLMEBOT_USER='@fixture_user')
