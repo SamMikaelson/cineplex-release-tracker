@@ -29,9 +29,9 @@ For a Telegram channel, add the bot as an administrator with permission to post.
 
 Successful cycles use monotonic 45-second start-to-start polling (slow requests may stretch that interval). Requests have a 20-second socket timeout. Failures back off 45, 90, 180, 360, 720, then 900 seconds, respecting longer `Retry-After` values and Telegram JSON `parameters.retry_after`. There are no immediate HTTP retries. A bounded run stops starting work at its duration deadline; in-flight requests/delivery can take additional time.
 
-`STARTED` is sent after the first successful check of each process. Periodic Telegram heartbeats are disabled. An initial first observation of `isNowShowing=true` also triggers its separate notification. Release and now-showing alerts are each sent at most once per movie ID after a confirmed successful delivery is saved. Availability disappearing/reappearing or seats changing does not repeat the same release alert.
+No startup or periodic status messages are sent. Optional free Telegram calls use CALLMEBOT_USER and VOICE_ENABLED=true. A remote tag reserves one attempt per film; submission does not prove ringing or pickup. An initial first observation of `isNowShowing=true` also triggers its separate notification. Release and now-showing alerts are each sent at most once per movie ID after a confirmed successful delivery is saved. Availability disappearing/reappearing or seats changing does not repeat the same release alert.
 
-- `state.json`: dedupe lists and timestamp of last successfully delivered startup. Atomic same-directory write, flush/fsync, then replace; updated only after Telegram confirms a message ID. Failed delivery leaves that alert pending.
+- `state.json`: delivery history and call attempts. Atomic same-directory write, flush/fsync, then replace; message dedupe updated after Telegram confirms a message ID. Failed delivery leaves that alert pending.
 - `status.json`: atomic cycle timestamp, success flag and movie snapshot, or `availability: unknown` plus sanitized error class/backoff. A delivery failure marks the cycle failed too. It contains no Telegram credentials.
 - Preserve `state.json` across hosted runs. A corrupt state is an error, never silently reset.
 - Run exactly one process per state directory. Atomic writes are crash protection, **not** a multi-process lock.

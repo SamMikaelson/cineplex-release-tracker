@@ -55,11 +55,9 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(tracker.evaluate(movies, shows, venues, NOW)['m']['tickets_available'])
 
 class DeliveryTests(unittest.TestCase):
-    def test_voice_request_reserved_before_post_and_no_repeat_on_timeout(self):
+    def test_voice_request_reserved_before_call_and_no_repeat_on_timeout(self):
         import urllib.parse
-        env = dict(VOICE_ENABLED='true', TWILIO_ACCOUNT_SID='AC'+'1'*32,
-                   TWILIO_API_KEY='SK'+'2'*32, TWILIO_API_SECRET='test',
-                   TWILIO_FROM='+12025550100', TWILIO_TO='+12025550101')
+        env = dict(VOICE_ENABLED='true', CALLMEBOT_USER='@fixture_user')
         movies, shows, venues = fixtures()
         movies[0]['title']['en'] = 'Avengers: Doomsday'
         snap = tracker.evaluate(movies, shows, venues, NOW)
@@ -75,11 +73,11 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(1, reserve.call_count)
             self.assertEqual(1, post.call_count)
             req = post.call_args.args[0]
-            self.assertEqual('POST', req.method)
-            self.assertEqual('https://api.twilio.com/2010-04-01/Accounts/'+env['TWILIO_ACCOUNT_SID']+'/Calls.json', req.full_url)
-            data = urllib.parse.parse_qs(req.data.decode())
-            self.assertEqual([env['TWILIO_TO']], data['To'])
-            self.assertIn('Avengers: Doomsday', data['Twiml'][0])
+            url = urllib.parse.urlsplit(req.full_url)
+            self.assertEqual(('https','api.callmebot.com','/start.php'), (url.scheme,url.netloc,url.path))
+            data = urllib.parse.parse_qs(url.query)
+            self.assertEqual(['@fixture_user'], data['user'])
+            self.assertIn('Avengers: Doomsday', data['text'][0])
             self.assertTrue(sent[0].startswith('TICKETS RELEASED'))
 
     def test_voice_only_for_real_tickets_once_even_if_telegram_fails(self):
@@ -129,7 +127,7 @@ class DeliveryTests(unittest.TestCase):
             snapshot = tracker.evaluate(*fixtures(), NOW)
             tracker.cycle(directory, snapshot, sent.append, NOW, startup=True)
             self.assertTrue(any('TICKETS RELEASED' in text for text in sent))
-            self.assertTrue(any('STARTED' in text for text in sent))
+            self.assertFalse(any('STARTED' in text for text in sent))
             state = json.loads((Path(directory) / 'state.json').read_text())
             self.assertIn('m', state['ticket_alerted'])
             tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=45))
@@ -250,7 +248,7 @@ class RunnerTests(unittest.TestCase):
                         wall=lambda: NOW, output=logs.append)
             self.assertEqual([0, 120, 165], starts)
             self.assertTrue(any('UNKNOWN' in text for text in logs))
-            self.assertTrue(any('STARTED' in text for text in sent))
+            self.assertFalse(any('STARTED' in text for text in sent))
             self.assertEqual(1, sum('TICKETS RELEASED' in text for text in sent))
         with tempfile.TemporaryDirectory() as directory:
             result = tracker.run(directory, once=True, dry_run=True,

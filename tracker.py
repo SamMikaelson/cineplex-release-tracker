@@ -10,7 +10,7 @@ import urllib.request
 import urllib.error
 import time
 import argparse
-import base64
+
 import re
 import subprocess
 import urllib.parse
@@ -98,27 +98,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def voice_alert(title):
     slug = {'Avengers: Doomsday': 'doomsday', 'Dune: Part Three': 'dune-three'}[title]
-    account, key, secret, source, target = (
-        os.environ['TWILIO_' + field] for field in ('ACCOUNT_SID', 'API_KEY', 'API_SECRET', 'FROM', 'TO'))
-    if (not re.fullmatch(r'AC[0-9a-fA-F]{32}', account) or not secret
-            or not re.fullmatch(r'SK[0-9a-fA-F]{32}', key) or source == target
-            or not all(re.fullmatch(r'\+[1-9][0-9]{7,14}', n) for n in (source, target))):
-        raise ValueError('Invalid voice configuration')
+    target = os.environ['CALLMEBOT_USER']
+    if not re.fullmatch(r'@[A-Za-z0-9_]{5,32}', target):
+        raise ValueError('Invalid Telegram username')
     text = f'Star Cineplex tickets for {title} are available now. Check Telegram for showtimes.'
-    data = urllib.parse.urlencode(dict(To=target, From=source, Timeout=25, TimeLimit=45,
-        Twiml=f'<Response><Say loop="2">{text}</Say></Response>')).encode()
-    auth = base64.b64encode(f'{key}:{secret}'.encode()).decode()
-    request = urllib.request.Request(f'https://api.twilio.com/2010-04-01/Accounts/{account}/Calls.json',
-        method='POST', data=data, headers={'Authorization': 'Basic ' + auth})
+    args = urllib.parse.urlencode(dict(user=target, text=text, lang='en-US-Standard-C', rpt=2, timeout=25))
+    request = urllib.request.Request('https://api.callmebot.com/start.php?' + args)
     # Require a newly created remote tag, even if a runner died before saving state.
     ref = 'refs/tags/voice-once-' + slug
     result = subprocess.run(['git', 'push', '--porcelain', '--force-with-lease=' + ref + ':',
                              'origin', 'HEAD:' + ref], capture_output=True, text=True, timeout=12)
     if result.returncode or not any(line.startswith('*\t') for line in result.stdout.splitlines()):
         return 'not-reserved'
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
-        body = json.load(response)
-        if response.status != 201 or not re.fullmatch('CA[0-9a-fA-F]{32}', body.get('sid', '')):
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
+        body = response.read(65536).lower()
+        if response.status != 200 or b'starting telegram audio call' not in body:
             raise RuntimeError('Voice submission not confirmed')
     return 'submitted'
 
@@ -145,7 +139,7 @@ def cycle(directory, snapshot, send, now, startup=False):
                     attempts[title] = voice_alert(title)
                 except Exception:
                     attempts[title] = 'unconfirmed'
-                    print('Voice call unconfirmed; check Twilio logs before retrying.')
+                    print('Telegram call unconfirmed; no automatic redial.')
                 atomic_json(state_path, state)
     for movie_id, movie in snapshot.items():
         if movie['now_showing'] and movie_id not in state['now_showing_alerted']:
@@ -162,11 +156,9 @@ def cycle(directory, snapshot, send, now, startup=False):
              + '\n'.join(listings) + '\n' + SITE)
         state['schedule_alerted'] = WATCH_DATE
         atomic_json(state_path, state)
-    if startup:
-        summary = '\n'.join(f"{m['title']}: {'tickets available' if m['tickets_available'] else 'NO qualifying online tickets'}; now showing: {m['now_showing']}" for m in snapshot.values())
-        send('STARTED' + '\n' + (summary or 'Target movies not listed by Star Cineplex.') + '\n' + SITE)
+    if startup or not state_path.exists():
         state.pop('heartbeat_at', None)
-        state['started_at'] = now.isoformat()
+        state.pop('started_at', None)
         atomic_json(state_path, state)
     return state
 
