@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "checked_at": "2026-12-13T22:04:21.030229+06:00",
+  "checked_at": "2026-12-14T00:25:34.749865+06:00",
   "movies": {
     "644a3bb9-0dca-4b45-87b4-f86c90936dc5": {
       "title": "Avengers: Doomsday",
@@ -14,5 +14,7 @@
       "tickets_available": false,
       "details": "https://starcineplex.com/showtimes"
     }
-  }
+  },
+  "schedule_date": "2026-12-16",
+  "schedule_count": 0
 }
