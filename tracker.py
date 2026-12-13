@@ -10,6 +10,10 @@ import urllib.request
 import urllib.error
 import time
 import argparse
+import base64
+import re
+import subprocess
+import urllib.parse
 
 ORG = '0ab00001-0000-0000-0000-000000000001'
 BD = dt.timezone(dt.timedelta(hours=6))
@@ -87,6 +91,38 @@ def atomic_json(path, value):
             os.unlink(name)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def voice_alert(title):
+    slug = {'Avengers: Doomsday': 'doomsday', 'Dune: Part Three': 'dune-three'}[title]
+    account, key, secret, source, target = (
+        os.environ['TWILIO_' + field] for field in ('ACCOUNT_SID', 'API_KEY', 'API_SECRET', 'FROM', 'TO'))
+    if (not re.fullmatch(r'AC[0-9a-fA-F]{32}', account) or not secret
+            or not re.fullmatch(r'SK[0-9a-fA-F]{32}', key) or source == target
+            or not all(re.fullmatch(r'\+[1-9][0-9]{7,14}', n) for n in (source, target))):
+        raise ValueError('Invalid voice configuration')
+    text = f'Star Cineplex tickets for {title} are available now. Check Telegram for showtimes.'
+    data = urllib.parse.urlencode(dict(To=target, From=source, Timeout=25, TimeLimit=45,
+        Twiml=f'<Response><Say loop="2">{text}</Say></Response>')).encode()
+    auth = base64.b64encode(f'{key}:{secret}'.encode()).decode()
+    request = urllib.request.Request(f'https://api.twilio.com/2010-04-01/Accounts/{account}/Calls.json',
+        method='POST', data=data, headers={'Authorization': 'Basic ' + auth})
+    # Require a newly created remote tag, even if a runner died before saving state.
+    ref = 'refs/tags/voice-once-' + slug
+    result = subprocess.run(['git', 'push', '--porcelain', '--force-with-lease=' + ref + ':',
+                             'origin', 'HEAD:' + ref], capture_output=True, text=True, timeout=12)
+    if result.returncode or not any(line.startswith('*\t') for line in result.stdout.splitlines()):
+        return 'not-reserved'
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+        body = json.load(response)
+        if response.status != 201 or not re.fullmatch('CA[0-9a-fA-F]{32}', body.get('sid', '')):
+            raise RuntimeError('Voice submission not confirmed')
+    return 'submitted'
+
+
 def cycle(directory, snapshot, send, now, startup=False):
     directory = Path(directory)
     state_path = directory / 'state.json'
@@ -97,6 +133,20 @@ def cycle(directory, snapshot, send, now, startup=False):
     listings = snapshot.pop('_schedule', [])
     atomic_json(directory / 'status.json', {'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot,
                                              'schedule_date': WATCH_DATE, 'schedule_count': len(listings)})
+    if os.getenv('VOICE_ENABLED') == 'true':
+        attempts = state.setdefault('voice_attempts', {})
+        for movie in snapshot.values():
+            title = movie['title']
+            if (movie['tickets_available'] and title in ('Avengers: Doomsday', 'Dune: Part Three')
+                    and title not in attempts):
+                attempts[title] = 'reserved'
+                atomic_json(state_path, state)
+                try:
+                    attempts[title] = voice_alert(title)
+                except Exception:
+                    attempts[title] = 'unconfirmed'
+                    print('Voice call unconfirmed; check Twilio logs before retrying.')
+                atomic_json(state_path, state)
     for movie_id, movie in snapshot.items():
         if movie['now_showing'] and movie_id not in state['now_showing_alerted']:
             send(f"NOW SHOWING: {movie['title']}\nThis catalogue status alone does NOT confirm tickets released.\n{movie['details']}")

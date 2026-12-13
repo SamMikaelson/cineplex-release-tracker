@@ -55,6 +55,51 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(tracker.evaluate(movies, shows, venues, NOW)['m']['tickets_available'])
 
 class DeliveryTests(unittest.TestCase):
+    def test_voice_request_reserved_before_post_and_no_repeat_on_timeout(self):
+        import urllib.parse
+        env = dict(VOICE_ENABLED='true', TWILIO_ACCOUNT_SID='AC'+'1'*32,
+                   TWILIO_API_KEY='SK'+'2'*32, TWILIO_API_SECRET='test',
+                   TWILIO_FROM='+12025550100', TWILIO_TO='+12025550101')
+        movies, shows, venues = fixtures()
+        movies[0]['title']['en'] = 'Avengers: Doomsday'
+        snap = tracker.evaluate(movies, shows, venues, NOW)
+        sent = []
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, env, clear=True), \
+                patch('subprocess.run') as reserve, patch('urllib.request.build_opener') as opener:
+            reserve.return_value.returncode = 0
+            reserve.return_value.stdout = '*\tHEAD:refs/tags/voice-once-doomsday\t[new tag]'
+            post = opener.return_value.open
+            post.side_effect = TimeoutError()
+            for _ in range(2):
+                tracker.cycle(directory, snap, sent.append, NOW)
+            self.assertEqual(1, reserve.call_count)
+            self.assertEqual(1, post.call_count)
+            req = post.call_args.args[0]
+            self.assertEqual('POST', req.method)
+            self.assertEqual('https://api.twilio.com/2010-04-01/Accounts/'+env['TWILIO_ACCOUNT_SID']+'/Calls.json', req.full_url)
+            data = urllib.parse.parse_qs(req.data.decode())
+            self.assertEqual([env['TWILIO_TO']], data['To'])
+            self.assertIn('Avengers: Doomsday', data['Twiml'][0])
+            self.assertTrue(sent[0].startswith('TICKETS RELEASED'))
+
+    def test_voice_only_for_real_tickets_once_even_if_telegram_fails(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, {'VOICE_ENABLED':'true'}), patch.object(tracker, 'voice_alert', calls.append, create=True):
+            snap = tracker.evaluate(*fixtures(), NOW)
+            snap['m'].update(tickets_available=False, now_showing=True)
+            snap['_schedule'] = ['test listing']
+            tracker.cycle(directory, snap, lambda text: None, NOW, startup=True)
+            self.assertEqual([], calls)
+            snap['m']['tickets_available'] = True
+            def snapshot_error():
+                raise OSError()
+            with self.assertRaises(OSError):
+                tracker.cycle(directory, snap, lambda text: snapshot_error(), NOW)
+            sent = []
+            tracker.cycle(directory, snap, sent.append, NOW)
+            self.assertEqual(['Dune: Part Three'], calls)
+            self.assertTrue(sent[0].startswith('TICKETS RELEASED'))
+
     def test_dec16_first_public_listing_once_independent_of_tickets(self):
         movies, shows, venues = fixtures()
         movies[0]['title']['en'] = 'Other Movie'
