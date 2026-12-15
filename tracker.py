@@ -20,36 +20,20 @@ BD = dt.timezone(dt.timedelta(hours=6))
 SITE = 'https://starcineplex.com/showtimes'
 
 
-WATCH_DATE = '2026-12-16'
+TARGET = 'Avengers: Doomsday'
 PUBLIC = ('Selling', 'Published', 'Scheduled')
 
 
 def evaluate(movies, shows, venues, now):
     result = {}
     own_venues = {v['id']: v for v in venues if v.get('ownerOrgId') == ORG}
-    titles = {m['id']: m['title'].get('en') or m['title'].get('bn') or 'Movie'
-              for m in movies if m.get('organizerOrgId') == ORG}
-    listings = set()
-    for show in shows:
-        if (show.get('date') != WATCH_DATE or show.get('status') not in PUBLIC
-                or show.get('ownerOrgId') != ORG or show.get('movieId') not in titles
-                or show.get('venueId') not in own_venues):
-            continue
-        try:
-            start = dt.datetime.fromisoformat(WATCH_DATE + 'T' + show['time']).replace(tzinfo=BD)
-        except (KeyError, TypeError, ValueError):
-            continue
-        if start > now:
-            venue = own_venues[show['venueId']]['name'].get('en', show['venueId'])
-            listings.add(f"{start:%H:%M} | {titles[show['movieId']]} | {venue}")
-    if listings:
-        result['_schedule'] = sorted(listings)
+
     for movie in movies:
         title = movie.get('title', {}).get('en', '')
         if movie.get('organizerOrgId') != ORG:
             continue
         normalized = ''.join(c for c in title.casefold() if c.isalnum())
-        if not (title.casefold().startswith('dune') or 'avengersdoomsday' in normalized):
+        if 'avengersdoomsday' not in normalized:
             continue
         valid = []
         for show in shows:
@@ -97,7 +81,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def voice_alert(title, retry=0):
-    slug = {'Avengers: Doomsday': 'doomsday', 'Dune: Part Three': 'dune-three'}[title]
+    if title != TARGET:
+        raise ValueError('Unsupported voice alert title')
     target = os.environ['CALLMEBOT_USER']
     if not re.fullmatch(r'@[A-Za-z0-9_]{5,32}', target):
         raise ValueError('Invalid Telegram username')
@@ -105,7 +90,7 @@ def voice_alert(title, retry=0):
     args = urllib.parse.urlencode(dict(user=target, text=text, lang='en-US-Standard-C', rpt=2, timeout=25))
     request = urllib.request.Request('https://api.callmebot.com/start.php?' + args)
     # Require a newly created remote tag, even if a runner died before saving state.
-    ref = 'refs/tags/voice-once-' + slug + (f'-retry-{retry}' if retry else '')
+    ref = 'refs/tags/voice-once-doomsday' + (f'-retry-{retry}' if retry else '')
     result = subprocess.run(['git', 'push', '--porcelain', '--force-with-lease=' + ref + ':',
                              'origin', 'HEAD:' + ref], capture_output=True, text=True, timeout=12)
     if result.returncode or not any(line.startswith('*\t') for line in result.stdout.splitlines()):
@@ -126,15 +111,12 @@ def cycle(directory, snapshot, send, now, startup=False):
     state = json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
     state.setdefault('ticket_alerted', [])
     state.setdefault('now_showing_alerted', [])
-    snapshot = snapshot.copy()
-    listings = snapshot.pop('_schedule', [])
-    atomic_json(directory / 'status.json', {'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot,
-                                             'schedule_date': WATCH_DATE, 'schedule_count': len(listings)})
+    atomic_json(directory / 'status.json', {'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot})
     if os.getenv('VOICE_ENABLED') == 'true':
         attempts = state.setdefault('voice_attempts', {})
         for movie in snapshot.values():
             title = movie['title']
-            if (movie['tickets_available'] and title in ('Avengers: Doomsday', 'Dune: Part Three')
+            if (movie['tickets_available'] and title == TARGET
                     and (title not in attempts or isinstance(attempts[title], dict))):
                 pending = attempts.get(title, {})
                 if pending and now < dt.datetime.fromisoformat(pending['retry_at']):
@@ -163,12 +145,7 @@ def cycle(directory, snapshot, send, now, startup=False):
             send(f"TICKETS RELEASED: {movie['title']}\n{movie['details']}")
             state['ticket_alerted'].append(movie_id)
             atomic_json(state_path, state)
-    if listings and state.get('schedule_alerted') != WATCH_DATE:
-        send(f'STAR CINEPLEX SCHEDULE: {WATCH_DATE} (Dhaka)\n'
-             'Showtimes posted. This does not confirm online ticket availability.\n'
-             + '\n'.join(listings) + '\n' + SITE)
-        state['schedule_alerted'] = WATCH_DATE
-        atomic_json(state_path, state)
+
     if startup or not state_path.exists():
         state.pop('heartbeat_at', None)
         state.pop('started_at', None)
@@ -262,7 +239,7 @@ def run(directory, duration=None, once=False, dry_run=False, fetcher=fetch_snaps
                 output(json.dumps({'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot}, ensure_ascii=False))
             else:
                 cycle(directory, snapshot, sender, now, startup=startup)
-                output(f'{now.isoformat()} check OK; {len(snapshot.keys() - {"_schedule"})} target movie(s)')
+                output(f'{now.isoformat()} check OK; {len(snapshot)} target movie(s)')
             startup, failures = False, 0
             if once:
                 return 0

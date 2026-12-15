@@ -18,7 +18,7 @@ For a Telegram channel, add the bot as an administrator with permission to post.
 
 ## Exact release rules
 
-- Movies must belong to Star Cineplex organization `0ab00001-0000-0000-0000-000000000001` and have an English title starting with `Dune` (case-insensitive), or containing `Avengers Doomsday` after punctuation/spacing normalization.
+- Only **Avengers: Doomsday** is monitored. The movie must belong to Star Cineplex organization `0ab00001-0000-0000-0000-000000000001` and have an English title containing `Avengers Doomsday` after case, punctuation, and spacing normalization. There is no separate all-movie schedule alert.
 - Movies, venues, and shows must each have Star ownership. No foreign-owner show/venue can trigger alerts.
 - A release requires at least one show whose status is `Selling`, `Published`, or `Scheduled`, effective sales channel is `Online` or `Both`, available seats are positive and finite, and the show is still before its effective online cutoff. Dates/times use fixed UTC+06:00 (Dhaka).
 - Coming-soon, `isUpcoming`, or `isNowShowing` metadata never proves ticket availability. A separate `NOW SHOWING` notification explicitly says this. This follows the API flag, not an independent claim about theatrical release dates.

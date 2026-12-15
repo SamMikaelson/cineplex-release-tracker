@@ -13,7 +13,7 @@ ORG = '0ab00001-0000-0000-0000-000000000001'
 NOW = dt.datetime(2026, 12, 8, 10, tzinfo=dt.timezone(dt.timedelta(hours=6)))
 
 def fixtures():
-    return ([{'id': 'm', 'title': {'en': 'Dune: Part Three'}, 'slug': 'dune-three', 'organizerOrgId': ORG, 'isUpcoming': True, 'isNowShowing': False}],
+    return ([{'id': 'm', 'title': {'en': 'Avengers: Doomsday'}, 'slug': 'avengers-doomsday', 'organizerOrgId': ORG, 'isUpcoming': True, 'isNowShowing': False}],
             [{'id': 's', 'movieId': 'm', 'venueId': 'v', 'ownerOrgId': ORG, 'date': '2026-12-09', 'time': '19:00', 'status': 'Selling', 'availableSeats': 12, 'effectiveSalesChannel': 'Both', 'effectiveOnlineSalesCutoffMinutes': 30}],
             [{'id': 'v', 'ownerOrgId': ORG, 'name': {'en': 'Bashundhara'}}])
 
@@ -43,7 +43,7 @@ class EvaluationTests(unittest.TestCase):
     def test_all_allowed_states_and_title_matching(self):
         for status in ('Selling', 'Published', 'Scheduled'):
             movies, shows, venues = fixtures()
-            movies[0]['title']['en'] = 'Avengers: Doomsday'
+            movies[0]['title']['en'] = 'Avengers – Doomsday'
             shows[0]['status'] = status
             self.assertTrue(tracker.evaluate(movies, shows, venues, NOW)['m']['tickets_available'])
         movies[0]['title']['en'] = 'Other Movie'
@@ -70,16 +70,14 @@ class DeliveryTests(unittest.TestCase):
             for seconds, expected in [(0,1),(45,1),(90,2),(180,2),(270,3),(900,3)]:
                 state = tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=seconds))
                 self.assertEqual(expected, opener.return_value.open.call_count)
-                self.assertNotEqual('submitted', state['voice_attempts']['Dune: Part Three'])
+                self.assertNotEqual('submitted', state['voice_attempts']['Avengers: Doomsday'])
             self.assertEqual(3, len({c.args[0][-1] for c in reserve.call_args_list}))
             self.assertEqual(1, len(sent))
 
     def test_voice_request_reserved_before_call_and_no_repeat_on_timeout(self):
         import urllib.parse
         env = dict(VOICE_ENABLED='true', CALLMEBOT_USER='@fixture_user')
-        movies, shows, venues = fixtures()
-        movies[0]['title']['en'] = 'Avengers: Doomsday'
-        snap = tracker.evaluate(movies, shows, venues, NOW)
+        snap = tracker.evaluate(*fixtures(), NOW)
         sent = []
         with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, env, clear=True), \
                 patch('subprocess.run') as reserve, patch('urllib.request.build_opener') as opener:
@@ -104,7 +102,7 @@ class DeliveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, {'VOICE_ENABLED':'true'}), patch.object(tracker, 'voice_alert', calls.append, create=True):
             snap = tracker.evaluate(*fixtures(), NOW)
             snap['m'].update(tickets_available=False, now_showing=True)
-            snap['_schedule'] = ['test listing']
+
             tracker.cycle(directory, snap, lambda text: None, NOW, startup=True)
             self.assertEqual([], calls)
             snap['m']['tickets_available'] = True
@@ -114,31 +112,25 @@ class DeliveryTests(unittest.TestCase):
                 tracker.cycle(directory, snap, lambda text: snapshot_error(), NOW)
             sent = []
             tracker.cycle(directory, snap, sent.append, NOW)
-            self.assertEqual(['Dune: Part Three'], calls)
+            self.assertEqual(['Avengers: Doomsday'], calls)
             self.assertTrue(sent[0].startswith('TICKETS RELEASED'))
 
-    def test_dec16_first_public_listing_once_independent_of_tickets(self):
+    def test_only_doomsday_can_trigger_alerts_even_on_old_schedule_date(self):
         movies, shows, venues = fixtures()
-        movies[0]['title']['en'] = 'Other Movie'
-        shows[0].update(date='2026-12-16', availableSeats=0, effectiveSalesChannel='Counter')
+
+        for movie_id, title in [('dune', 'Dune: Part Three'), ('other', 'Other Movie')]:
+            movies.append(dict(movies[0], id=movie_id, title={'en': title}, isNowShowing=True))
+            shows.append(dict(shows[0], id=movie_id, movieId=movie_id, date='2026-12-16'))
         sent = []
-        with tempfile.TemporaryDirectory() as directory:
-            def poll():
-                return tracker.cycle(directory, tracker.evaluate(movies, shows, venues, NOW), sent.append, NOW)
-            shows[0]['status'] = 'Draft'
-            poll()
-            sent.clear()
-            shows[0]['status'] = 'Published'
-            poll()
-            poll()
-            self.assertEqual(1, len(sent))
-            self.assertIn('Other Movie', sent[0])
-            self.assertIn('2026-12-16', sent[0])
-            self.assertIn('Bashundhara', sent[0])
-            movies[0]['title']['en'] = 'Avengers: Doomsday'
-            shows[0].update(availableSeats=10, effectiveSalesChannel='Both')
-            self.assertEqual(['m'], poll()['ticket_alerted'])
-            self.assertEqual(2, len(sent))
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, {'VOICE_ENABLED': 'true'}), \
+                patch.object(tracker, 'voice_alert', return_value='submitted') as call:
+            snapshot = tracker.evaluate(movies, shows, venues, NOW)
+            tracker.cycle(directory, snapshot, sent.append, NOW)
+            state = tracker.cycle(directory, snapshot, sent.append, NOW)
+            self.assertEqual(['m'], list(snapshot))
+            self.assertEqual(['m'], state['ticket_alerted'])
+            self.assertEqual(['TICKETS RELEASED: Avengers: Doomsday'], [text.splitlines()[0] for text in sent])
+            call.assert_called_once_with('Avengers: Doomsday')
 
     def test_delivery_persist_dedupe_and_status_heartbeat(self):
         with tempfile.TemporaryDirectory() as directory:
