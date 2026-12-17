@@ -1,12 +1,12 @@
 {
   "ok": true,
-  "checked_at": "2026-12-17T21:54:46.232508+06:00",
+  "checked_at": "2026-12-17T21:57:05.200020+06:00",
   "movies": {
     "644a3bb9-0dca-4b45-87b4-f86c90936dc5": {
       "title": "Avengers: Doomsday",
       "now_showing": false,
       "tickets_available": true,
-      "details": "Finlay Square, Chattogram: 2026-12-20 11:00 (Dhaka), 1 seats\nFinlay Square, Chattogram: 2026-12-20 19:45 (Dhaka), 2 seats\nFinlay Square, Chattogram: 2026-12-20 20:00 (Dhaka), 1 seats\nShimanto Tower, Narayanganj: 2026-12-20 10:40 (Dhaka), 1 seats\nShimanto Tower, Narayanganj: 2026-12-20 10:50 (Dhaka), 10 seats\nShimanto Tower, Narayanganj: 2026-12-20 13:50 (Dhaka), 6 seats\nShimanto Tower, Narayanganj: 2026-12-20 16:40 (Dhaka), 2 seats\nSony Square, Mirpur: 2026-12-18 13:45 (Dhaka), 1 seats\nSony Square, Mirpur: 2026-12-20 16:50 (Dhaka), 1 seats\nhttps://starcineplex.com/showtimes"
+      "details": "Bali Arcade, Chattogram: 2026-12-20 11:00 (Dhaka), 1 seats\nFinlay Square, Chattogram: 2026-12-20 11:00 (Dhaka), 1 seats\nFinlay Square, Chattogram: 2026-12-20 19:45 (Dhaka), 1 seats\nFinlay Square, Chattogram: 2026-12-20 20:00 (Dhaka), 1 seats\nShimanto Tower, Narayanganj: 2026-12-20 10:50 (Dhaka), 8 seats\nShimanto Tower, Narayanganj: 2026-12-20 13:50 (Dhaka), 6 seats\nShimanto Tower, Narayanganj: 2026-12-20 16:40 (Dhaka), 2 seats\nShimanto Tower, Narayanganj: 2026-12-20 19:40 (Dhaka), 1 seats\nhttps://starcineplex.com/showtimes"
     }
   }
 }
