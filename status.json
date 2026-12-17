@@ -1,12 +1,12 @@
 {
   "ok": true,
-  "checked_at": "2026-12-17T10:36:38.767464+06:00",
+  "checked_at": "2026-12-17T16:14:53.817219+06:00",
   "movies": {
     "644a3bb9-0dca-4b45-87b4-f86c90936dc5": {
       "title": "Avengers: Doomsday",
       "now_showing": false,
-      "tickets_available": false,
-      "details": "https://starcineplex.com/showtimes"
+      "tickets_available": true,
+      "details": "Finlay Square, Chattogram: 2026-12-19 19:45 (Dhaka), 1 seats\nFinlay Square, Chattogram: 2026-12-19 20:00 (Dhaka), 6 seats\nhttps://starcineplex.com/showtimes"
     }
   }
 }
