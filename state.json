@@ -8,5 +8,8 @@
   "voice_attempts": {
     "Avengers: Doomsday": "submitted"
   },
-  "schedule_alerted": "2026-12-16"
+  "schedule_alerted": "2026-12-16",
+  "date_ticket_alerted": [
+    "2026-12-23"
+  ]
 }
