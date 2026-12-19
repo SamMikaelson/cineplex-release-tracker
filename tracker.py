@@ -21,6 +21,7 @@ SITE = 'https://starcineplex.com/showtimes'
 
 
 TARGET = 'Avengers: Doomsday'
+WATCH_DATE = dt.date(2026, 12, 23)  # Wednesday showtimes, in Dhaka local time
 PUBLIC = ('Selling', 'Published', 'Scheduled')
 
 
@@ -36,6 +37,7 @@ def evaluate(movies, shows, venues, now):
         if 'avengersdoomsday' not in normalized:
             continue
         valid = []
+        date_shows = []
         for show in shows:
             if show.get('ownerOrgId') != ORG or show.get('movieId') != movie['id'] or show.get('venueId') not in own_venues:
                 continue
@@ -51,10 +53,14 @@ def evaluate(movies, shows, venues, now):
                     and seats > 0 and 0 <= cutoff <= 525600
                     and now < start - dt.timedelta(minutes=cutoff)):
                 venue = own_venues[show['venueId']].get('name', {}).get('en', show['venueId'])
-                valid.append(f"{venue}: {show['date']} {show['time']} (Dhaka), {int(seats)} seats")
+                detail = f"{venue}: {show['date']} {show['time']} (Dhaka), {int(seats)} seats"
+                valid.append(detail)
+                if start.date() == WATCH_DATE:
+                    date_shows.append(detail)
         result[movie['id']] = {'title': title, 'now_showing': movie.get('isNowShowing') is True,
                                'tickets_available': bool(valid),
-                               'details': '\n'.join(sorted(set(valid)) + [SITE])}
+                               'details': '\n'.join(sorted(set(valid)) + [SITE]),
+                               'watched_date_shows': sorted(set(date_shows))}
     return result
 
 
@@ -112,6 +118,14 @@ def cycle(directory, snapshot, send, now, startup=False):
     state.setdefault('ticket_alerted', [])
     state.setdefault('now_showing_alerted', [])
     atomic_json(directory / 'status.json', {'ok': True, 'checked_at': now.isoformat(), 'movies': snapshot})
+    watched = WATCH_DATE.isoformat()
+    watched_shows = sorted({show for movie in snapshot.values() for show in movie.get('watched_date_shows', [])})
+    if watched_shows and watched not in state.get('date_ticket_alerted', []):
+        date_label = WATCH_DATE.strftime('%A, %d %b %Y')
+        details = '\n'.join(watched_shows + [SITE])
+        send(f'TICKETS RELEASED: {TARGET} — {date_label}\n{details}')
+        state.setdefault('date_ticket_alerted', []).append(watched)
+        atomic_json(state_path, state)
     if os.getenv('VOICE_ENABLED') == 'true':
         attempts = state.setdefault('voice_attempts', {})
         for movie in snapshot.values():

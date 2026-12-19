@@ -55,6 +55,38 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(tracker.evaluate(movies, shows, venues, NOW)['m']['tickets_available'])
 
 class DeliveryTests(unittest.TestCase):
+    def test_december_23_online_alert_is_separate_and_only_sent_once(self):
+        movies, shows, venues = fixtures()
+        shows[0].update(date='2026-12-22')
+        shows.append(dict(shows[0], id='wed', date='2026-12-23', time='18:30', availableSeats=0))
+        sent = []
+        with tempfile.TemporaryDirectory() as directory, patch.dict(tracker.os.environ, {'VOICE_ENABLED': 'true'}), \
+                patch.object(tracker, 'voice_alert') as call:
+            tracker.atomic_json(Path(directory) / 'state.json', {
+                'ticket_alerted': ['m'], 'voice_attempts': {'Avengers: Doomsday': 'submitted'}})
+            tracker.cycle(directory, tracker.evaluate(movies, shows, venues, NOW), sent.append, NOW)
+            self.assertEqual([], sent)
+            shows[1]['availableSeats'] = 12
+            shows[1]['effectiveSalesChannel'] = 'Counter'
+            tracker.cycle(directory, tracker.evaluate(movies, shows, venues, NOW), sent.append, NOW)
+            self.assertEqual([], sent)
+            shows[1]['effectiveSalesChannel'] = 'Both'
+            snapshot = tracker.evaluate(movies, shows, venues, NOW)
+            def fail_send(_):
+                raise RuntimeError('delivery failed')
+            with self.assertRaisesRegex(RuntimeError, 'delivery failed'):
+                tracker.cycle(directory, snapshot, fail_send, NOW)
+            tracker.cycle(directory, snapshot, sent.append, NOW)
+            state = tracker.cycle(directory, snapshot, sent.append, NOW + dt.timedelta(seconds=45))
+            self.assertEqual(1, len(sent))
+            self.assertIn('Wednesday, 23 Dec 2026', sent[0])
+            self.assertIn('2026-12-23 18:30', sent[0])
+            self.assertNotIn('2026-12-22', sent[0])
+            self.assertIn(tracker.SITE, sent[0])
+            self.assertEqual(['2026-12-23'], state['date_ticket_alerted'])
+            self.assertEqual(['m'], state['ticket_alerted'])
+            call.assert_not_called()
+
     def test_explicit_flood_skip_bounded_backoff(self):
         env = dict(VOICE_ENABLED='true', CALLMEBOT_USER='@fixture_user')
         snapshot = tracker.evaluate(*fixtures(), NOW)
